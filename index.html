@@ -1,0 +1,457 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>企業級雲端字典與記憶系統 (含匯入/匯出)</title>
+  <style>
+    /* --- 核心變數與重置 --- */
+    :root {
+      --primary: #1e293b;
+      --secondary: #3b82f6;
+      --success: #10b981;
+      --warning: #f59e0b;
+      --bg-page: #f1f5f9;
+      --bg-card: #ffffff;
+      --text-main: #334155;
+      --text-muted: #64748b;
+      --border: #e2e8f0;
+    }
+
+    body { font-family: 'Segoe UI', system-ui, sans-serif; background: var(--bg-page); color: var(--text-main); margin: 0; padding: 20px; line-height: 1.6; }
+    .container { max-width: 1000px; margin: 0 auto; display: grid; grid-template-columns: 1fr; gap: 24px; }
+    @media (min-width: 800px) { .container { grid-template-columns: 3fr 2fr; } }
+
+    .panel { background: var(--bg-card); padding: 24px; border-radius: 12px; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05); }
+    h2 { margin-top: 0; color: var(--primary); font-size: 1.25rem; border-bottom: 2px solid var(--border); padding-bottom: 12px; margin-bottom: 20px; }
+
+    /* --- 搜尋與輸入區塊 --- */
+    .search-box { display: flex; gap: 12px; margin-bottom: 20px; }
+    .input-base { flex: 1; padding: 12px 16px; font-size: 1rem; border: 2px solid var(--border); border-radius: 8px; transition: all 0.2s; }
+    .input-base:focus { outline: none; border-color: var(--secondary); box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.1); }
+    
+    .btn { padding: 12px 24px; font-size: 1rem; font-weight: 600; border: none; border-radius: 8px; cursor: pointer; transition: 0.2s; white-space: nowrap; }
+    .btn-primary { background: var(--secondary); color: white; }
+    .btn-primary:hover { background: #2563eb; }
+    .btn-success { background: var(--success); color: white; width: 100%; margin-top: 16px; }
+    .btn-success:hover { background: #059669; }
+
+    /* --- 匯入/匯出按鈕專屬樣式 --- */
+    .action-group { display: flex; gap: 10px; margin-bottom: 20px; }
+    .btn-outline { flex: 1; background: transparent; border: 2px solid var(--border); color: var(--text-main); padding: 8px 12px; border-radius: 6px; font-size: 0.9rem; font-weight: 600; cursor: pointer; transition: 0.2s; }
+    .btn-outline:hover { border-color: var(--secondary); color: var(--secondary); background: #eff6ff; }
+
+    .btn-audio { background: transparent; border: none; cursor: pointer; font-size: 1.5rem; color: var(--secondary); display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; border-radius: 50%; transition: all 0.2s; padding: 0; }
+    .btn-audio:hover { background: #eff6ff; transform: scale(1.1); }
+    .btn-audio:active { transform: scale(0.95); }
+
+    /* --- 結果展示區塊 --- */
+    #loading, #error { display: none; text-align: center; padding: 20px; border-radius: 8px; font-weight: 600; }
+    #loading { color: var(--secondary); }
+    #error { background: #fee2e2; color: #ef4444; }
+    
+    .result-card { display: none; animation: slideDown 0.3s ease; }
+    .word-header { display: flex; align-items: center; gap: 16px; margin-bottom: 16px; flex-wrap: wrap; }
+    
+    /* 針對拆解後的單字優化字體顯示，增加字母間距 */
+    .word-title { font-size: 2.5rem; font-weight: 800; color: var(--primary); margin: 0; letter-spacing: 0.02em; }
+    
+    .phonetics { font-family: ui-monospace, monospace; color: var(--warning); font-size: 1.2rem; font-weight: bold; background: #fffbeb; padding: 4px 12px; border-radius: 20px; }
+    
+    .translation-box { font-size: 1.25rem; font-weight: 600; padding: 16px; background: #eff6ff; border-left: 4px solid var(--secondary); border-radius: 4px; margin-bottom: 24px; }
+    
+    .learning-section { margin-bottom: 20px; }
+    .section-title { font-size: 0.9rem; font-weight: 700; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 8px; }
+    
+    .example-list { padding-left: 20px; color: var(--text-main); }
+    .example-item { margin-bottom: 12px; }
+    .example-sentence { font-style: italic; font-weight: 500; color: var(--primary); }
+    .example-meaning { font-size: 0.9rem; color: var(--text-muted); }
+
+    .memory-tip-container { background: #f8fafc; padding: 16px; border-radius: 8px; border: 1px dashed #cbd5e1; margin-top: 20px; }
+    .memory-textarea { width: 100%; box-sizing: border-box; resize: vertical; min-height: 80px; margin-top: 8px; }
+
+    /* --- 側邊欄 (我的單字本) --- */
+    .saved-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 12px; height: 600px; overflow-y: auto; padding-right: 5px; }
+    .saved-list::-webkit-scrollbar { width: 6px; }
+    .saved-list::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
+    
+    .saved-item { padding: 16px; background: var(--bg-page); border-radius: 8px; border: 1px solid var(--border); position: relative; }
+    .saved-header { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; padding-right: 30px;}
+    .saved-word { font-weight: 800; color: var(--primary); font-size: 1.2rem; letter-spacing: 0.02em; }
+    .saved-phonetic { font-family: monospace; color: var(--warning); font-size: 0.9rem; margin-left: auto; }
+    .saved-trans { font-weight: 600; color: var(--secondary); margin-bottom: 8px; }
+    .saved-tip { font-size: 0.9rem; color: var(--text-main); background: #fff; padding: 8px; border-radius: 4px; border-left: 3px solid var(--warning); }
+    
+    .btn-delete { position: absolute; top: 12px; right: 12px; background: none; border: none; color: #ef4444; cursor: pointer; font-size: 1.1rem; opacity: 0.6; transition: 0.2s; }
+    .btn-delete:hover { opacity: 1; transform: scale(1.1); }
+
+    @keyframes slideDown { from { opacity: 0; transform: translateY(-10px); } to { opacity: 1; transform: translateY(0); } }
+  </style>
+</head>
+<body>
+
+  <div class="container">
+    <main class="panel">
+      <h2>🔍 即時雲端字典</h2>
+      <div class="search-box">
+        <input type="text" id="searchInput" class="input-base" placeholder="輸入英文單字 (例如: February)..." autocomplete="off">
+        <button id="searchBtn" class="btn btn-primary">查詢</button>
+      </div>
+
+      <div id="loading">載入中，請稍候...</div>
+      <div id="error"></div>
+
+      <div id="resultCard" class="result-card">
+        <div class="word-header">
+          <h1 id="resWord" class="word-title"></h1>
+          <button id="btnPlayMainVoice" class="btn-audio" title="聆聽發音">🔊</button>
+          <span id="resPhonetics" class="phonetics"></span>
+        </div>
+        
+        <div id="resTranslation" class="translation-box"></div>
+        
+        <div class="learning-section">
+          <div class="section-title">📖 應用例句</div>
+          <ul id="resExamples" class="example-list"></ul>
+        </div>
+
+        <div class="memory-tip-container">
+          <div class="section-title">💡 拆解與記憶技巧</div>
+          <textarea id="memoryTipInput" class="input-base memory-textarea" placeholder="例如：字首 com- (共同) + pos (放置) + -ition (名詞)..."></textarea>
+        </div>
+        
+        <button id="saveWordBtn" class="btn btn-success">💾 寫入專屬單字本</button>
+      </div>
+    </main>
+
+    <aside class="panel">
+      <h2>📚 我的單字本</h2>
+      
+      <!-- 新增：資料備份與還原操作區塊 -->
+      <div class="action-group">
+        <button id="btnExport" class="btn-outline">⬇️ 匯出備份</button>
+        <button id="btnImport" class="btn-outline">⬆️ 匯入資料</button>
+        <!-- 隱藏的檔案上傳輸入框 -->
+        <input type="file" id="fileImport" accept=".json" style="display: none;">
+      </div>
+
+      <ul id="savedWordsList" class="saved-list"></ul>
+    </aside>
+  </div>
+
+  <script>
+    const App = {
+      STORAGE_KEY: 'pro_vocab_system',
+      currentData: null,
+      savedWords: [],
+      synth: window.speechSynthesis,
+
+      init() {
+        this.cacheDOM();
+        this.bindEvents();
+        this.loadStorage();
+      },
+
+      cacheDOM() {
+        this.searchInput = document.getElementById('searchInput');
+        this.resultCard = document.getElementById('resultCard');
+        this.memoryTipInput = document.getElementById('memoryTipInput');
+        this.savedWordsList = document.getElementById('savedWordsList');
+        
+        this.btnExport = document.getElementById('btnExport');
+        this.btnImport = document.getElementById('btnImport');
+        this.fileImport = document.getElementById('fileImport');
+
+        this.ui = {
+          loading: document.getElementById('loading'),
+          error: document.getElementById('error'),
+          word: document.getElementById('resWord'),
+          phonetics: document.getElementById('resPhonetics'),
+          trans: document.getElementById('resTranslation'),
+          examples: document.getElementById('resExamples')
+        };
+      },
+
+      bindEvents() {
+        document.getElementById('searchBtn').addEventListener('click', () => this.fetchData());
+        this.searchInput.addEventListener('keypress', (e) => { if (e.key === 'Enter') this.fetchData(); });
+        document.getElementById('saveWordBtn').addEventListener('click', () => this.saveWord());
+        
+        document.getElementById('btnPlayMainVoice').addEventListener('click', () => {
+          if (this.currentData && this.currentData.word) {
+            this.speak(this.currentData.word);
+          }
+        });
+
+        this.savedWordsList.addEventListener('click', (e) => {
+          if (e.target.closest('.btn-delete')) {
+            this.deleteWord(e.target.closest('.btn-delete').dataset.id);
+          }
+          if (e.target.closest('.btn-audio-small')) {
+            const wordToSpeak = e.target.closest('.btn-audio-small').dataset.word;
+            this.speak(wordToSpeak);
+          }
+        });
+
+        // 綁定匯入/匯出事件
+        this.btnExport.addEventListener('click', () => this.exportData());
+        this.btnImport.addEventListener('click', () => this.fileImport.click());
+        this.fileImport.addEventListener('change', (e) => this.importData(e));
+      },
+
+      /**
+       * 匯出數據邏輯 (JSON 格式)
+       */
+      exportData() {
+        if (this.savedWords.length === 0) {
+          alert('單字本目前為空，沒有資料可以匯出。');
+          return;
+        }
+
+        // 將資料陣列轉為格式化的 JSON 字串
+        const dataStr = JSON.stringify(this.savedWords, null, 2);
+        
+        // 建立 Blob 物件，封裝為 application/json 檔案類型
+        const blob = new Blob([dataStr], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        
+        // 動態生成 <a> 標籤觸發下載
+        const a = document.createElement('a');
+        a.href = url;
+        // 檔案命名規則：加入當前日期以利版本控管
+        a.download = `VocabBackup_${new Date().toISOString().split('T')[0]}.json`;
+        document.body.appendChild(a);
+        a.click();
+        
+        // 清理記憶體
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+      },
+
+      /**
+       * 匯入數據邏輯 (處理 FileReader 與資料合併)
+       */
+      importData(event) {
+        const file = event.target.files[0];
+        if (!file) return;
+
+        const reader = new FileReader();
+        
+        // 讀取完成後的回呼函數
+        reader.onload = (e) => {
+          try {
+            const importedData = JSON.parse(e.target.result);
+            
+            // 安全性驗證：確保匯入的是陣列格式
+            if (!Array.isArray(importedData)) {
+              throw new Error('檔案格式錯誤，必須是 JSON 陣列。');
+            }
+
+            let importedCount = 0;
+            
+            // 執行資料合併與去重機制
+            importedData.reverse().forEach(newWord => {
+              if (newWord.word) {
+                // 檢查是否已存在 (不分大小寫)
+                const exists = this.savedWords.some(w => w.word.toLowerCase() === newWord.word.toLowerCase());
+                
+                if (!exists) {
+                  // 重新賦予唯一 ID 以防資料結構衝突
+                  newWord.id = Date.now().toString() + Math.random().toString(36).substr(2, 9);
+                  this.savedWords.unshift(newWord); // 插入到最前面
+                  importedCount++;
+                }
+              }
+            });
+
+            if (importedCount > 0) {
+              localStorage.setItem(this.STORAGE_KEY, JSON.stringify(this.savedWords));
+              this.renderList();
+              alert(`成功匯入 ${importedCount} 個新單字！重複的單字已自動過濾。`);
+            } else {
+              alert('沒有匯入任何新單字（資料可能完全重複，或格式不符）。');
+            }
+            
+          } catch (err) {
+            alert('匯入失敗：檔案解析錯誤。請確保它是從本系統匯出的備份檔。');
+            console.error(err);
+          } finally {
+            // 重置 input，允許連續匯入同一個檔案
+            event.target.value = ''; 
+          }
+        };
+
+        // 以文字模式讀取檔案
+        reader.readAsText(file);
+      },
+
+      formatSyllables(word) {
+        if (!word || word.length <= 3) {
+            return word.charAt(0).toUpperCase() + word.slice(1).toLowerCase();
+        }
+        const normalized = word.charAt(0).toUpperCase() + word.slice(1).toLowerCase();
+        const syllableRegex = /[^aeiouy]*[aeiouy]+(?:[^aeiouy]*$|[^aeiouy](?=[^aeiouy]))?/gi;
+        const match = normalized.match(syllableRegex);
+        return match ? match.join('·') : normalized;
+      },
+
+      speak(text) {
+        if (!this.synth) return;
+        this.synth.cancel(); 
+        const utterance = new SpeechSynthesisUtterance(text);
+        utterance.lang = 'en-US'; 
+        utterance.rate = 0.85; 
+        this.synth.speak(utterance);
+      },
+
+      async fetchData() {
+        const rawQuery = this.searchInput.value.trim();
+        const query = rawQuery.toLowerCase();
+        if (!query) return;
+
+        this.resultCard.style.display = 'none';
+        this.ui.error.style.display = 'none';
+        this.ui.loading.style.display = 'block';
+        this.memoryTipInput.value = ''; 
+
+        try {
+          const dictPromise = fetch(`https://api.dictionaryapi.dev/api/v2/entries/en/${query}`)
+            .then(res => {
+              if (!res.ok) return null; 
+              return res.json();
+            })
+            .catch(() => null);
+
+          const transPromise = fetch(`https://api.mymemory.translated.net/get?q=${query}&langpair=en|zh-TW`)
+            .then(res => res.json());
+
+          const [dictData, transData] = await Promise.all([dictPromise, transPromise]);
+
+          const translationText = transData?.responseData?.translatedText || '無中文釋義';
+
+          if (!dictData && translationText.toLowerCase() === query) {
+            throw new Error(`雲端圖書館查無 "${rawQuery}" 的任何有效資料，請檢查拼字。`);
+          }
+
+          let phonetic = '';
+          let examples = [];
+          
+          if (dictData && dictData[0]) {
+            const entry = dictData[0];
+            phonetic = entry.phonetic || '';
+            if (!phonetic && entry.phonetics) {
+              const p = entry.phonetics.find(p => p.text);
+              phonetic = p ? p.text : '';
+            }
+
+            entry.meanings.forEach(meaning => {
+              meaning.definitions.forEach(def => {
+                if (def.example && examples.length < 3) {
+                  examples.push({ sentence: def.example, definition: def.definition });
+                }
+              });
+            });
+          }
+
+          this.currentData = {
+            id: Date.now().toString(),
+            word: rawQuery, 
+            phonetic: phonetic,
+            translation: translationText,
+            examples: examples
+          };
+
+          this.renderResult();
+          this.speak(this.currentData.word);
+
+        } catch (err) {
+          this.ui.error.textContent = err.message;
+          this.ui.error.style.display = 'block';
+        } finally {
+          this.ui.loading.style.display = 'none';
+        }
+      },
+
+      renderResult() {
+        const data = this.currentData;
+        this.ui.word.innerHTML = this.formatSyllables(data.word);
+        this.ui.phonetics.textContent = data.phonetic ? `/${data.phonetic.replace(/\//g, '')}/` : '無音標資料';
+        this.ui.trans.textContent = `中譯：${data.translation}`;
+
+        if (data.examples.length > 0) {
+          this.ui.examples.innerHTML = data.examples.map(ex => `
+            <li class="example-item">
+              <div class="example-sentence">"${ex.sentence}"</div>
+              <div class="example-meaning">英釋: ${ex.definition}</div>
+            </li>
+          `).join('');
+        } else {
+          this.ui.examples.innerHTML = '<li style="color:#94a3b8;">字典 API 暫無收錄此單字的例句。</li>';
+        }
+
+        this.resultCard.style.display = 'block';
+        this.memoryTipInput.focus();
+      },
+
+      loadStorage() {
+        const data = localStorage.getItem(this.STORAGE_KEY);
+        if (data) {
+          this.savedWords = JSON.parse(data);
+          this.renderList();
+        }
+      },
+
+      saveWord() {
+        if (!this.currentData) return;
+        
+        if (this.savedWords.some(w => w.word.toLowerCase() === this.currentData.word.toLowerCase())) {
+          alert('此單字已存在您的單字本中！');
+          return;
+        }
+
+        const wordRecord = {
+          ...this.currentData,
+          memoryTip: this.memoryTipInput.value.trim() || '尚無建立記憶技巧'
+        };
+
+        this.savedWords.unshift(wordRecord);
+        localStorage.setItem(this.STORAGE_KEY, JSON.stringify(this.savedWords));
+        this.renderList();
+
+        const btn = document.getElementById('saveWordBtn');
+        btn.textContent = '✅ 儲存成功';
+        setTimeout(() => btn.textContent = '💾 寫入專屬單字本', 2000);
+      },
+
+      deleteWord(id) {
+        this.savedWords = this.savedWords.filter(w => w.id !== id);
+        localStorage.setItem(this.STORAGE_KEY, JSON.stringify(this.savedWords));
+        this.renderList();
+      },
+
+      renderList() {
+        if (this.savedWords.length === 0) {
+          this.savedWordsList.innerHTML = '<li style="text-align:center; color:#94a3b8; padding:20px;">尚無單字資料</li>';
+          return;
+        }
+
+        this.savedWordsList.innerHTML = this.savedWords.map(item => `
+          <li class="saved-item">
+            <button class="btn-delete" data-id="${item.id}" title="刪除">✖</button>
+            <div class="saved-header">
+              <span class="saved-word">${this.formatSyllables(item.word)}</span>
+              <button class="btn-audio btn-audio-small" data-word="${item.word}" title="聆聽發音" style="width:28px; height:28px; font-size:1.1rem;">🔊</button>
+              <span class="saved-phonetic">${item.phonetic ? `/${item.phonetic.replace(/\//g, '')}/` : ''}</span>
+            </div>
+            <div class="saved-trans">${item.translation}</div>
+            <div class="saved-tip">💡 <strong>記憶技巧：</strong>${item.memoryTip}</div>
+          </li>
+        `).join('');
+      }
+    };
+
+    document.addEventListener('DOMContentLoaded', () => App.init());
+  </script>
+</body>
+</html>
